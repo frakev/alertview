@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **End-to-end test** (`tests/e2e/run.sh`, run by CI): the release binary against fake Alertmanager, Grafana and Zabbix servers, checked through its API, its SSE stream and headless Chrome, with ConfigMap updates, a failing source and a SIGTERM. See [Development](docs/development.md).
+
 ### Changed
 - **Certificates now come from the system's store**, no longer from a list bundled in the binary: `reqwest` 0.13 dropped the bundled roots. In the container image that is Debian's `ca-certificates`, so public sources work as before. A private CA no longer needs `tls_insecure: true`: mount a PEM bundle and set `SSL_CERT_FILE` (or `SSL_CERT_DIR`). See [troubleshooting](docs/troubleshooting.md).
 - Container image based on Debian 13 `trixie-slim` (was `bookworm-slim`).
