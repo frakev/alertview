@@ -22,10 +22,11 @@
 port: 8080             # HTTP port (env: ALERTVIEW_PORT)
 refresh_interval: 30   # seconds between two auto-refreshes in the browser
 
-# Ignore TLS certificate errors on every source. AlertView trusts the public
-# certificate authorities bundled in it, not the system's store: a source with a
-# self-signed certificate or a private CA needs this. It disables the check for
-# every source.
+# Ignore TLS certificate errors on every source. AlertView trusts the system's
+# certificate store (Debian's ca-certificates in the container image). A source
+# with a private CA works once that CA is in the store, or in a PEM file named by
+# the SSL_CERT_FILE environment variable; only a self-signed certificate you
+# cannot add there needs this. It disables the check for every source.
 tls_insecure: false
 
 # How often AlertView polls its sources, in seconds. 0 means "use
