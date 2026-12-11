@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The browser console only shows SSE failures: "SSE connection opened" and "Config reloaded via SSE" are gone, and a connection error is logged as an error, with its retry, in one line.
+
 ## [0.15.0] - 2026-12-11
 
 ### Added
