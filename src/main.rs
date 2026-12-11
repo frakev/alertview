@@ -1007,7 +1007,13 @@ fn start_config_watcher(
         });
     } else {
         // Use inotify method (default)
-        let (debouncer_tx, rx) = std::sync::mpsc::channel();
+        // The debouncer calls back on its own thread; a tokio channel hands
+        // the batches to an ordinary task. A spawn_blocking loop instead never
+        // returns, and the runtime waits for those on shutdown: SIGTERM hung.
+        let (debouncer_tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let debouncer_tx = move |res| {
+            let _ = debouncer_tx.send(res);
+        };
 
         // Create debouncer with 500ms delay
         let mut debouncer = match new_debouncer(Duration::from_millis(500), debouncer_tx) {
@@ -1032,20 +1038,29 @@ fn start_config_watcher(
             }
         };
 
-        // Watch config file
-        let config_path_clone = config_path.clone();
+        // Watch the directory, not the file. An atomic replace (an editor's
+        // save-by-rename, `sed -i`, the `..data` symlink swap of a Kubernetes
+        // ConfigMap) puts a new inode at the path: a watch on the file follows
+        // the old one, sees that first change and nothing after it.
+        let watch_dir = config_watch_dir(Path::new(&config_path));
         match debouncer
             .watcher()
-            .watch(Path::new(&config_path), RecursiveMode::NonRecursive)
+            .watch(&watch_dir, RecursiveMode::NonRecursive)
         {
             Ok(_) => {
                 tracing::info!(
-                    "Watching config file {} for changes using inotify...",
-                    config_path
+                    "Watching config file {} for changes using inotify (on {})...",
+                    config_path,
+                    watch_dir.display()
                 );
             }
             Err(e) => {
-                tracing::error!("Failed to watch config file {}: {}", config_path_clone, e);
+                tracing::error!(
+                    "Failed to watch directory {} of config file {}: {}",
+                    watch_dir.display(),
+                    config_path,
+                    e
+                );
                 tracing::error!("Falling back to polling method...");
                 // Fallback to polling
                 tracing::info!(
@@ -1064,53 +1079,53 @@ fn start_config_watcher(
             }
         }
 
-        let tx_clone = tx.clone();
-        let shared_config_clone = shared_config.clone();
-        let config_path_for_task_clone = config_path_for_task.clone();
-        let wake_outer = wake.clone();
-
-        // Spawn blocking task to handle inotify events (rx is sync mpsc)
-        tokio::task::spawn_blocking(move || {
-            // The task owns the debouncer: dropping it, as returning from this
-            // function used to, stops the watch and closes `rx` at once, so no
-            // change was ever seen.
+        tokio::spawn(async move {
+            // The task owns the debouncer: dropping it stops the watch and
+            // closes `rx` at once, so no change would ever be seen.
             let _debouncer = debouncer;
-            while let Ok(Ok(batch)) = rx.recv() {
-                // Debouncer emits a batch for any modification. A Rescan means
-                // the backend missed events: the file may have changed, so it
-                // reloads too.
+            // The directory also reports every other file in it, and a
+            // ConfigMap update only touches `..data` entries: what counts is
+            // whether the bytes behind the path changed. Read through the
+            // symlink, as Config::load does.
+            let mut last_seen = tokio::fs::read(&config_path_for_task).await.ok();
+            while let Some(res) = rx.recv().await {
+                let Ok(batch) = res else { continue };
+                let current = match tokio::fs::read(&config_path_for_task).await {
+                    Ok(bytes) => bytes,
+                    // Mid-replace, or deleted: the next event brings it back.
+                    Err(_) => continue,
+                };
+                if last_seen.as_deref() == Some(current.as_slice()) {
+                    continue;
+                }
+                last_seen = Some(current);
+
+                // A Rescan means the backend missed events; the content check
+                // above already tells whether the file changed meanwhile.
                 match &batch {
                     DebouncedEventBatch::Events(events) => tracing::info!(
-                        "Detected {} file change event(s) for {}, reloading...",
+                        "Detected {} change event(s) for {}, reloading...",
                         events.len(),
                         config_path_for_task
                     ),
                     _ => tracing::info!(
-                        "File watcher missed events for {}, reloading...",
+                        "File watcher missed events, {} changed, reloading...",
                         config_path_for_task
                     ),
                 }
 
-                let tx_clone = tx_clone.clone();
-                let shared_config_clone = shared_config_clone.clone();
-                let config_path_for_task = config_path_for_task_clone.clone();
-                let wake_clone = wake_outer.clone();
-
-                // Load config in a blocking context, but we need async for Config::load_async
-                // We'll use tokio::runtime::Handle to spawn an async task
-                if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                    handle.spawn(async move {
-                        reload_config(
-                            &shared_config_clone,
-                            &config_path_for_task,
-                            &tx_clone,
-                            &wake_clone,
-                        )
-                        .await;
-                    });
-                }
+                reload_config(&shared_config, &config_path_for_task, &tx, &wake).await;
             }
         });
+    }
+}
+
+/// The directory to watch for `config_path`: its parent, or `.` for a bare
+/// file name, whose parent is the empty path.
+fn config_watch_dir(config_path: &std::path::Path) -> std::path::PathBuf {
+    match config_path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => std::path::PathBuf::from("."),
     }
 }
 
@@ -1492,6 +1507,116 @@ mod tests {
             redact_credentials("http://a:b@x.test/ then https://c:d@y.test/z"),
             "http://***@x.test/ then https://***@y.test/z"
         );
+    }
+
+    #[test]
+    fn test_config_watch_dir_is_the_parent_or_the_current_directory() {
+        use std::path::{Path, PathBuf};
+        assert_eq!(
+            config_watch_dir(Path::new("/config/config.yaml")),
+            PathBuf::from("/config")
+        );
+        assert_eq!(
+            config_watch_dir(Path::new("conf/a.yaml")),
+            PathBuf::from("conf")
+        );
+        // A bare name's parent is "", which inotify cannot watch.
+        assert_eq!(config_watch_dir(Path::new("a.yaml")), PathBuf::from("."));
+    }
+
+    /// Waits for the next config event, skipping none: anything but a reload
+    /// within the deadline fails the test.
+    async fn next_config_event(rx: &mut broadcast::Receiver<AppEvent>) -> Option<AppEvent> {
+        tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .ok()
+            .and_then(Result::ok)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_inotify_watcher_survives_atomic_replaces() {
+        // Watching the file itself saw the first atomic replace and nothing
+        // after: the watch stayed on the inode that had been renamed over.
+        // Before that, the debouncer was dropped on return and saw nothing.
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!(
+            "alertview-watch-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Laid out like a mounted ConfigMap: config.yaml -> ..data/config.yaml,
+        // with ..data a symlink to a timestamped directory.
+        let write_version = |name: &str, body: &str| {
+            let version = dir.join(name);
+            std::fs::create_dir_all(&version).unwrap();
+            std::fs::write(version.join("config.yaml"), body).unwrap();
+            let tmp = dir.join("..data_tmp");
+            let _ = std::fs::remove_file(&tmp);
+            symlink(name, &tmp).unwrap();
+            std::fs::rename(&tmp, dir.join("..data")).unwrap();
+        };
+        write_version("..v1", "sources: []\nrefresh_interval: 10\n");
+        symlink("..data/config.yaml", dir.join("config.yaml")).unwrap();
+        let config_path = dir.join("config.yaml").to_string_lossy().into_owned();
+
+        let shared: SharedConfig = Arc::new(tokio::sync::RwLock::new(
+            Config::load(&config_path).unwrap(),
+        ));
+        let (tx, mut rx) = broadcast::channel(16);
+        start_config_watcher(
+            shared.clone(),
+            config_path.clone(),
+            "inotify".into(),
+            60,
+            tx,
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        // Let the watch settle before the first change.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        // Two ConfigMap-style swaps in a row: the second is the one that was lost.
+        for (i, interval) in [(2, 20), (3, 30)] {
+            write_version(
+                &format!("..v{i}"),
+                &format!("sources: []\nrefresh_interval: {interval}\n"),
+            );
+            assert!(
+                matches!(
+                    next_config_event(&mut rx).await,
+                    Some(AppEvent::ConfigReloaded)
+                ),
+                "swap {i} must reload"
+            );
+            assert_eq!(shared.read().await.refresh_interval, interval);
+        }
+
+        // An editor-style save by rename over a plain file, twice.
+        std::fs::remove_file(dir.join("config.yaml")).unwrap();
+        for interval in [40, 50] {
+            let tmp = dir.join(".config.yaml.swp");
+            std::fs::write(&tmp, format!("sources: []\nrefresh_interval: {interval}\n")).unwrap();
+            std::fs::rename(&tmp, dir.join("config.yaml")).unwrap();
+            assert!(
+                matches!(
+                    next_config_event(&mut rx).await,
+                    Some(AppEvent::ConfigReloaded)
+                ),
+                "save by rename to {interval} must reload"
+            );
+            assert_eq!(shared.read().await.refresh_interval, interval);
+        }
+
+        // Another file in the directory changes: not a reason to reload.
+        std::fs::write(dir.join("unrelated.txt"), "x").unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1500), rx.recv())
+                .await
+                .is_err(),
+            "a neighbouring file must not trigger a reload"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

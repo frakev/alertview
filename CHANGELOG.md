@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Major dependency updates: `axum` 0.7 → 0.8, `reqwest` 0.12 → 0.13 (TLS through `rustls` with the `aws-lc-rs` provider), `tower-http` 0.5 → 0.7, `notify` 6 → 9, `notify-debouncer-mini` 0.4 → 0.8. When the file watcher reports it missed events, the config is now reloaded too.
 
 ### Fixed
-- **`config_watch_method: inotify` never reloaded the config**: the file watcher was dropped as soon as it was set up, so no change was ever seen. The default `polling` method was not affected.
+- **`config_watch_method: inotify` never reloaded the config**: the file watcher was dropped as soon as it was set up, so no change was ever seen. It now watches the file's directory and compares the file's content, so a change is seen however it is written: in place, saved by rename (most editors, `sed -i`), or through the `..data` symlink swap of a Kubernetes ConfigMap, every time and not just the first. Another file changing in the same directory does not reload. The default `polling` method was not affected.
 
 ### Security
 - **Dependency updates for five RustSec advisories**, none in AlertView's own code:
