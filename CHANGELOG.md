@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-11
+
 ### Added
 - **End-to-end test** (`tests/e2e/run.sh`, run by CI): the release binary against fake Alertmanager, Grafana and Zabbix servers, checked through its API, its SSE stream and headless Chrome, with ConfigMap updates, a failing source and a SIGTERM. See [Development](docs/development.md).
 
@@ -534,7 +536,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial Cargo.toml with dependencies
 - Placeholder files for main components
 
-[Unreleased]: https://github.com/frakev/alertview/compare/v0.14.4...HEAD
+[Unreleased]: https://github.com/frakev/alertview/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/frakev/alertview/compare/v0.14.4...v0.15.0
 [0.14.4]: https://github.com/frakev/alertview/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/frakev/alertview/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/frakev/alertview/compare/v0.14.1...v0.14.2

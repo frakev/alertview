@@ -1,6 +1,6 @@
 [package]
 name = "alertview"
-version = "0.14.4"
+version = "0.15.0"
 edition = "2021"
 description = "A lightweight alert dashboard for Alertmanager, Grafana and Zabbix"
 license = "MIT"
