@@ -291,7 +291,7 @@ const maxSseRetries = 5;
 
 function connectSSE() {
   if (!('EventSource' in window)) {
-    console.log('SSE not supported in this browser');
+    console.warn('SSE not supported in this browser');
     return;
   }
 
@@ -299,18 +299,18 @@ function connectSSE() {
   
   eventSource.onopen = () => {
     sseRetryCount = 0;
-    console.log('SSE connection opened');
   };
 
   eventSource.onerror = (err) => {
-    console.log('SSE connection error:', err);
     eventSource.close();
-    
-    // Retry with exponential backoff
+
+    // Retry with exponential backoff. Only failures reach the console: a
+    // dashboard left open for days should not fill it with routine messages.
     if (sseRetryCount < maxSseRetries) {
-      const delay = Math.pow(2, sseRetryCount) * 1000; // 2, 4, 8, 16, 32 seconds
+      const delay = Math.pow(2, sseRetryCount) * 1000; // 1, 2, 4, 8, 16 seconds
       sseRetryCount++;
-      console.log(`SSE reconnecting in ${delay}ms (attempt ${sseRetryCount}/${maxSseRetries})`);
+      console.error(`SSE connection error, reconnecting in ${delay}ms ` +
+        `(attempt ${sseRetryCount}/${maxSseRetries})`, err);
       setTimeout(connectSSE, delay);
     } else {
       console.warn('SSE max retries reached, giving up');
@@ -325,7 +325,6 @@ function connectSSE() {
 
   // Reload config when it changes (e.g., display_labels)
   eventSource.addEventListener('config_reloaded', () => {
-    console.log('Config reloaded via SSE, refreshing alerts...');
     showConfigError(null);
     scheduleRefresh();
   });
