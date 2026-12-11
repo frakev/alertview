@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Certificates now come from the system's store**, no longer from a list bundled in the binary: `reqwest` 0.13 dropped the bundled roots. In the container image that is Debian's `ca-certificates`, so public sources work as before. A private CA no longer needs `tls_insecure: true`: mount a PEM bundle and set `SSL_CERT_FILE` (or `SSL_CERT_DIR`). See [troubleshooting](docs/troubleshooting.md).
+- Container image based on Debian 13 `trixie-slim` (was `bookworm-slim`).
+- Major dependency updates: `axum` 0.7 → 0.8, `reqwest` 0.12 → 0.13 (TLS through `rustls` with the `aws-lc-rs` provider), `tower-http` 0.5 → 0.7, `notify` 6 → 9, `notify-debouncer-mini` 0.4 → 0.8. When the file watcher reports it missed events, the config is now reloaded too.
+
+### Security
+- **Dependency updates for five RustSec advisories**, none in AlertView's own code:
+  - `serde_json` 1.0.149 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), including a stack overflow on untrusted input: every source response goes through it.
+  - `url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592).
+  - `quinn-udp` 0.5.14 → 0.5.16 (RUSTSEC-2026-0538).
+- `pin-project-lite` 0.2.17, yanked, → 0.2.19, with 120 other semver-compatible updates.
+
 ## [0.14.4] - 2026-11-12
 
 ### Security

@@ -42,10 +42,12 @@ in `/api/alerts`.
 A token written as `"${TOKEN}"` is sent as is: AlertView does not expand
 variables in the file.
 
-**Certificates.** AlertView trusts the public certificate authorities bundled in
-it, not the system's certificate store. A source using a self-signed
-certificate or a private CA therefore fails, and needs `tls_insecure: true`
-(which disables the check for every source).
+**Certificates.** AlertView trusts the system's certificate store: in the
+container image, the public authorities of Debian's `ca-certificates`. To trust
+a private CA, put it (with the public authorities, if other sources need them)
+in a PEM file, mount it in the container and point `SSL_CERT_FILE` at it;
+`SSL_CERT_DIR` takes a directory instead. Only as a last resort, `tls_insecure:
+true` disables the check, for every source at once.
 
 ## The dashboard is empty
 

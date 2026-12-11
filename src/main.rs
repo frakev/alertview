@@ -2,7 +2,7 @@ use alerts::{severity_rank, Alert, AlertsResponse, SourceStatus};
 use axum::{extract::State, response::Html, routing::get, Json, Router};
 use config::{Config, SharedConfig};
 use futures::stream::{self, StreamExt as _};
-use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode};
+use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode, DebouncedEventBatch};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -1071,13 +1071,21 @@ fn start_config_watcher(
 
         // Spawn blocking task to handle inotify events (rx is sync mpsc)
         tokio::task::spawn_blocking(move || {
-            while let Ok(Ok(events)) = rx.recv() {
-                // Debouncer emits event for any modification
-                tracing::info!(
-                    "Detected {} file change event(s) for {}, reloading...",
-                    events.len(),
-                    config_path_for_task
-                );
+            while let Ok(Ok(batch)) = rx.recv() {
+                // Debouncer emits a batch for any modification. A Rescan means
+                // the backend missed events: the file may have changed, so it
+                // reloads too.
+                match &batch {
+                    DebouncedEventBatch::Events(events) => tracing::info!(
+                        "Detected {} file change event(s) for {}, reloading...",
+                        events.len(),
+                        config_path_for_task
+                    ),
+                    _ => tracing::info!(
+                        "File watcher missed events for {}, reloading...",
+                        config_path_for_task
+                    ),
+                }
 
                 let tx_clone = tx_clone.clone();
                 let shared_config_clone = shared_config_clone.clone();
