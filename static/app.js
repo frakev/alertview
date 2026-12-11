@@ -287,7 +287,8 @@ updateNotifBtn();
 
 /* -- Server-Sent Events (SSE) for real-time notifications -- */
 let sseRetryCount = 0;
-const maxSseRetries = 5;
+const sseFailureThreshold = 5;   // ~31 s of failed retries before reporting an outage
+const sseMaxDelay = 60000;       // keep retrying forever, at most once a minute
 
 function connectSSE() {
   if (!('EventSource' in window)) {
@@ -298,23 +299,26 @@ function connectSSE() {
   const eventSource = new EventSource('/events');
   
   eventSource.onopen = () => {
+    if (sseRetryCount >= sseFailureThreshold) console.info('SSE connection restored');
     sseRetryCount = 0;
   };
 
-  eventSource.onerror = (err) => {
+  eventSource.onerror = () => {
     eventSource.close();
 
-    // Retry with exponential backoff. Only failures reach the console: a
-    // dashboard left open for days should not fill it with routine messages.
-    if (sseRetryCount < maxSseRetries) {
-      const delay = Math.pow(2, sseRetryCount) * 1000; // 1, 2, 4, 8, 16 seconds
-      sseRetryCount++;
-      console.error(`SSE connection error, reconnecting in ${delay}ms ` +
-        `(attempt ${sseRetryCount}/${maxSseRetries})`, err);
-      setTimeout(connectSSE, delay);
-    } else {
-      console.warn('SSE max retries reached, giving up');
+    // Retry forever with exponential backoff capped at sseMaxDelay. Routine
+    // reconnects (deploys, laptop sleep, network blips) stay at debug level; a
+    // single error is logged once the outage outlasts the threshold, so a
+    // dashboard left open for days does not fill the console.
+    const delay = Math.min(Math.pow(2, sseRetryCount) * 1000, sseMaxDelay);
+    sseRetryCount++;
+    if (sseRetryCount === sseFailureThreshold) {
+      console.error('SSE connection lost, live updates paused; ' +
+        `retrying every ${sseMaxDelay / 1000}s at most`);
+    } else if (sseRetryCount < sseFailureThreshold) {
+      console.debug(`SSE disconnected, reconnecting in ${delay}ms`);
     }
+    setTimeout(connectSSE, delay);
   };
 
   // An SSE event only means "something changed, refresh sooner than the next
@@ -339,10 +343,8 @@ function connectSSE() {
 }
 
 // Connect to SSE when page loads
-if ('EventSource' in window) {
-  // Wait a bit for the page to be ready
-  setTimeout(connectSSE, 1000);
-}
+// Wait a bit for the page to be ready; connectSSE warns if SSE is unsupported.
+setTimeout(connectSSE, 1000);
 
 // Global state for sounds and timezone
 let AppConfig = {
