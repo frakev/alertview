@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Container image based on Debian 13 `trixie-slim` (was `bookworm-slim`).
 - Major dependency updates: `axum` 0.7 → 0.8, `reqwest` 0.12 → 0.13 (TLS through `rustls` with the `aws-lc-rs` provider), `tower-http` 0.5 → 0.7, `notify` 6 → 9, `notify-debouncer-mini` 0.4 → 0.8. When the file watcher reports it missed events, the config is now reloaded too.
 
+### Fixed
+- **`config_watch_method: inotify` never reloaded the config**: the file watcher was dropped as soon as it was set up, so no change was ever seen. The default `polling` method was not affected.
+
 ### Security
 - **Dependency updates for five RustSec advisories**, none in AlertView's own code:
   - `serde_json` 1.0.149 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), including a stack overflow on untrusted input: every source response goes through it.

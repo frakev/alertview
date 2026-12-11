@@ -1071,6 +1071,10 @@ fn start_config_watcher(
 
         // Spawn blocking task to handle inotify events (rx is sync mpsc)
         tokio::task::spawn_blocking(move || {
+            // The task owns the debouncer: dropping it, as returning from this
+            // function used to, stops the watch and closes `rx` at once, so no
+            // change was ever seen.
+            let _debouncer = debouncer;
             while let Ok(Ok(batch)) = rx.recv() {
                 // Debouncer emits a batch for any modification. A Rescan means
                 // the backend missed events: the file may have changed, so it
