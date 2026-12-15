@@ -37,7 +37,8 @@ services:
 ## Binary
 
 Each [GitHub release](https://github.com/frakev/alertview/releases) has a
-Linux x86-64 binary, `alertview-linux-amd64`:
+Linux x86-64 binary, `alertview-linux-amd64`. It is statically linked, so it
+runs on any distribution whatever its glibc (RHEL/Rocky 8 and 9 included):
 
 ```bash
 ./alertview-linux-amd64 /etc/alertview/config.yaml
