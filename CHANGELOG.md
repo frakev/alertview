@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The release binary is now statically linked (musl): the previous one needed
+  glibc 2.38 or newer and did not start on RHEL/Rocky 9.
+
 ## [0.15.2] - 2026-12-11
 
 ### Fixed

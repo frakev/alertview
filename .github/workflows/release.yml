@@ -25,13 +25,18 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-gnu
+          targets: x86_64-unknown-linux-musl
+
+      # Static musl build: a glibc build from ubuntu-latest needs a glibc as
+      # recent as the runner's and fails on e.g. Rocky/RHEL 9 (glibc 2.34).
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Build release binary
-        run: cargo build --release --target x86_64-unknown-linux-gnu
+        run: cargo build --release --target x86_64-unknown-linux-musl
 
       - name: Rename binary with architecture
-        run: cp target/x86_64-unknown-linux-gnu/release/alertview target/x86_64-unknown-linux-gnu/release/alertview-linux-amd64
+        run: cp target/x86_64-unknown-linux-musl/release/alertview target/x86_64-unknown-linux-musl/release/alertview-linux-amd64
 
       - name: Create release and upload assets
         uses: softprops/action-gh-release@v2
@@ -50,6 +55,6 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            target/x86_64-unknown-linux-gnu/release/alertview-linux-amd64
+            target/x86_64-unknown-linux-musl/release/alertview-linux-amd64
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN || secrets.GHCR_TOKEN }}
